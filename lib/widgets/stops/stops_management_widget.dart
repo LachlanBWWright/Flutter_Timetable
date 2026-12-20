@@ -25,6 +25,8 @@ class StopsManagementWidget extends StatefulWidget {
   getStopsCountByEndpoint;
   final DebugEntityPageLoader? debugPageLoader;
   final DebugEntityListPageLoader? debugListLoader;
+  final Stream<StaticTransportUpdateProgress> Function()? updateStaticData;
+  final Future<void> Function()? wipeStopsData;
 
   const StopsManagementWidget({
     super.key,
@@ -32,6 +34,8 @@ class StopsManagementWidget extends StatefulWidget {
     this.getStopsCountByEndpoint,
     this.debugPageLoader,
     this.debugListLoader,
+    this.updateStaticData,
+    this.wipeStopsData,
   });
 
   @override

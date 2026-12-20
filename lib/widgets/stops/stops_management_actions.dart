@@ -67,26 +67,28 @@ extension _StopsManagementActions on _StopsManagementWidgetState {
           // before starting the stream.
           await Future.microtask(() {});
 
-          subscription = NewTripService.updateStaticTransportData(force: true)
-              .listen(
-                (progress) {
-                  final epLabel = progress.endpoint?.key ?? '';
-                  final text =
-                      '${progress.completed}/${progress.total}: ${progress.message ?? epLabel}';
-                  _updateDialogState(dialogSetState, () {
-                    dialogMessage = text;
-                  });
-                },
-                onError: (e) {
-                  _updateDialogState(dialogSetState, () {
-                    dialogMessage = 'Error: $e';
-                  });
-                },
-                onDone: () async {
-                  _safePop(null, true);
-                  await subscription?.cancel();
-                },
-              );
+          final updates =
+              widget.updateStaticData?.call() ??
+              NewTripService.updateStaticTransportData(force: true);
+          subscription = updates.listen(
+            (progress) {
+              final epLabel = progress.endpoint?.key ?? '';
+              final text =
+                  '${progress.completed}/${progress.total}: ${progress.message ?? epLabel}';
+              _updateDialogState(dialogSetState, () {
+                dialogMessage = text;
+              });
+            },
+            onError: (e) {
+              _updateDialogState(dialogSetState, () {
+                dialogMessage = 'Error: $e';
+              });
+            },
+            onDone: () async {
+              _safePop(null, true);
+              await subscription?.cancel();
+            },
+          );
 
           await dialogFuture;
 
@@ -151,7 +153,7 @@ extension _StopsManagementActions on _StopsManagementWidgetState {
 
       await runAsyncGuarded(
         () async {
-          await StopsService.wipeAllStopsData();
+          await (widget.wipeStopsData ?? StopsService.wipeAllStopsData)();
           await _loadStopsData(); // Refresh the counts
 
           if (mounted) {

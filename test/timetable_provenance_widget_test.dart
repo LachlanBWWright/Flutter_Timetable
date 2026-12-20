@@ -79,6 +79,75 @@ void main() {
     expect(find.text('Live'), findsNothing);
   });
 
+  testWidgets('trip result counts vehicle transfers without counting walks', (
+    tester,
+  ) async {
+    final a = api.Stop(
+      id: 'A',
+      name: 'First Stop',
+      type: 'stop',
+      departureTimePlanned: '2026-11-06T10:00:00',
+      rawJson: const {'platform': 'Platform 3'},
+    );
+    final b = api.Stop(id: 'B', name: 'Rail Transfer', type: 'stop');
+    final c = api.Stop(id: 'C', name: 'Bus Transfer', type: 'stop');
+    final d = api.Stop(
+      id: 'D',
+      name: 'Last Stop',
+      type: 'stop',
+      arrivalTimePlanned: '2026-11-06T10:30:00',
+    );
+    final journey = api.TripJourney(
+      legs: [
+        api.Leg(
+          origin: a,
+          destination: b,
+          transportation: api.Transportation(
+            product: api.Product(classField: 1),
+          ),
+        ),
+        api.Leg(
+          origin: b,
+          destination: c,
+          transportation: api.Transportation(
+            product: api.Product(classField: 100),
+          ),
+        ),
+        api.Leg(
+          origin: c,
+          destination: d,
+          transportation: api.Transportation(
+            product: api.Product(classField: 5),
+          ),
+        ),
+      ],
+    );
+    api.Leg? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TripCard(
+            trip: journey,
+            emphasizeTimes: true,
+            onSelectLeg: (leg) => selected = leg,
+          ),
+        ),
+      ),
+    );
+
+    final times = find.text('10:00AM - 10:30AM');
+    expect(times, findsOneWidget);
+    expect(
+      find.text('Train · Walk · Bus · 1 transfer · Platform 3'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('First Stop'), findsNothing);
+    await tester.tap(times);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rail Transfer → Bus Transfer'));
+    expect(selected, same(journey.legs[1]));
+  });
+
   testWidgets('expanded leg times wrap and leave room for stop names', (
     tester,
   ) async {

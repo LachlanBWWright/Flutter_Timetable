@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show Uint8List;
 import '../../constants/transport_modes.dart';
 import '../../gtfs/gtfs_data.dart';
 import '../../schema/database.dart' as db;
+import '../../utils/safe_value_utils.dart';
 import '../domain/transit_types.dart';
 import '../errors/transit_failure.dart';
 import '../interfaces/transit_interfaces.dart';
@@ -104,7 +105,7 @@ class StaticBackedStopRepository implements ProgressiveStopRepository {
     List<TransitStop> stops,
     TransitCancellation cancellation,
   ) async {
-    final maps = <String, Map<String, dynamic>>{};
+    final maps = <String, Map<String, Object?>>{};
     for (final source in stops.map((s) => s.ref.sourceId.value).toSet()) {
       final row =
           await (_database.selectOnly(_database.gtfsFeedCaches)
@@ -112,7 +113,8 @@ class StaticBackedStopRepository implements ProgressiveStopRepository {
                 ..where(_database.gtfsFeedCaches.source.equals(source)))
               .getSingleOrNull();
       final json = row?.read(_database.gtfsFeedCaches.stopModes);
-      if (json != null) maps[source] = jsonDecode(json) as Map<String, dynamic>;
+      final decoded = json == null ? null : tryDecodeJsonMap(json);
+      if (decoded != null) maps[source] = decoded;
       // Schema 10 archives already contain the timetable. Fill the new compact
       // index locally, preserving the original feed age and offline usability.
       if (json == '{}' && _modeBackfills.add(source)) {
@@ -151,9 +153,8 @@ class StaticBackedStopRepository implements ProgressiveStopRepository {
       }
     }
     return stops.map((stop) {
-      final names =
-          maps[stop.ref.sourceId.value]?[stop.ref.stopId] as List<dynamic>?;
-      if (names == null) return stop;
+      final names = maps[stop.ref.sourceId.value]?[stop.ref.stopId];
+      if (names is! List<Object?>) return stop;
       return stop.withModes(
         TransportMode.values.where((m) => names.contains(m.name)).toSet(),
       );

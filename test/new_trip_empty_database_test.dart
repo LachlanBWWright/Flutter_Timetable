@@ -9,11 +9,15 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:lbww_flutter/new_trip.dart';
 import 'package:lbww_flutter/schema/database.dart';
+import 'package:lbww_flutter/services/debug_service.dart';
 
 void main() {
   testWidgets(
     'empty database fetches, retries, caches, and loads newly selected modes',
     (tester) async {
+      final previousDebug = DebugService.showDebugData.value;
+      DebugService.showDebugData.value = false;
+      addTearDown(() => DebugService.showDebugData.value = previousDebug);
       final directory = Directory.systemTemp.createTempSync('trip-stops-test');
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('plugins.flutter.io/path_provider'),
@@ -47,10 +51,18 @@ void main() {
       final zip = ZipEncoder().encode(archive);
       final metroArchive = Archive();
       for (final entry in files.entries) {
+        final extra = switch (entry.key) {
+          'stops.txt' => 'museum,Museum,-33.87,151.21\n',
+          'routes.txt' => 'other,M2,Other line,1\n',
+          'trips.txt' => 'other,s,other-trip\n',
+          'stop_times.txt' => 'other-trip,10:05:00,10:05:00,museum,1\n',
+          _ => '',
+        };
         final bytes = utf8.encode(
           entry.value
-              .replaceAll('Central', 'Metro Central')
-              .replaceAll('North Shore,2', 'North Shore,1'),
+                  .replaceAll('Central', 'Metro Central')
+                  .replaceAll('North Shore,2', 'North Shore,1') +
+              extra,
         );
         metroArchive.addFile(ArchiveFile(entry.key, bytes.length, bytes));
       }
@@ -115,6 +127,49 @@ void main() {
             () => AppDatabase().getStopLineMembershipCountForEndpoint('metro'),
           );
           expect(membershipCount, greaterThan(0));
+          Future<void> waitFor(Finder finder) async {
+            for (var i = 0; i < 100 && finder.evaluate().isEmpty; i++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 20)),
+              );
+              await tester.pump(const Duration(milliseconds: 25));
+            }
+            expect(
+              finder,
+              findsOneWidget,
+              reason: tester
+                  .widgetList<Text>(find.byType(Text))
+                  .map((text) => text.data)
+                  .whereType<String>()
+                  .join(' / '),
+            );
+          }
+
+          await tester.tap(find.text('Metro Central'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('trip-destination')));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
+          final filter = find
+              .byWidgetPredicate(
+                (widget) => widget is Switch && widget.onChanged != null,
+              )
+              .hitTestable();
+          await waitFor(filter);
+          await waitFor(find.text('Museum'));
+
+          await tester.tap(filter);
+          await tester.pump();
+          await waitFor(filter);
+          await waitFor(find.text('Town Hall').hitTestable());
+          expect(find.text('Museum'), findsNothing);
+          expect(tester.widget<Switch>(filter).value, isTrue);
+
+          await tester.tap(filter);
+          await tester.pump();
+          await waitFor(find.text('Museum'));
+          expect(tester.widget<Switch>(filter).value, isFalse);
+          expect(requests, hasLength(count + 1));
           await tester.pumpWidget(const SizedBox.shrink());
           expect(tester.takeException(), isNull);
         },

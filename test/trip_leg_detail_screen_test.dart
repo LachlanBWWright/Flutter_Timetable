@@ -47,6 +47,45 @@ void main() {
       );
 
   testWidgets(
+    'boarding details stack on narrow screens and align on wide screens',
+    (tester) async {
+      final leg = Leg(
+        origin: Stop(
+          id: 'A',
+          name: 'Central Station',
+          type: 'stop',
+          rawJson: const {
+            'properties': {'platformCode': '16'},
+          },
+        ),
+        destination: Stop(id: 'B', name: 'Town Hall Station', type: 'stop'),
+        transportation: Transportation(product: Product(classField: 1)),
+      );
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(home: TripLegDetailScreen(leg: leg, skipInitialLoad: true)),
+      );
+      await tester.pump();
+
+      final from = find.text('From');
+      final to = find.text('To');
+      expect(tester.getTopLeft(from).dx, tester.getTopLeft(to).dx);
+      expect(tester.getTopLeft(to).dy, greaterThan(tester.getTopLeft(from).dy));
+      expect(
+        tester.getTopLeft(find.text('Platform 16').first).dy,
+        lessThan(tester.getTopLeft(to).dy),
+      );
+
+      await tester.binding.setSurfaceSize(const Size(760, 800));
+      await tester.pump();
+      expect(tester.getTopLeft(from).dy, tester.getTopLeft(to).dy);
+      expect(tester.getTopLeft(to).dx, greaterThan(tester.getTopLeft(from).dx));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'TripLegDetailScreen hides map button when transport id missing',
     (tester) async {
       final leg = Leg(

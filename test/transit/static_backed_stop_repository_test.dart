@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lbww_flutter/schema/database.dart' as db;
@@ -98,6 +100,30 @@ void main() {
         staticData: importer,
         database: database,
       );
+
+  for (final metadata in ['{', '[]', '{"1":false}']) {
+    test(
+      'invalid mode metadata keeps cached stops searchable: $metadata',
+      () async {
+        await publish();
+        await database
+            .into(database.gtfsFeedCaches)
+            .insert(
+              db.GtfsFeedCachesCompanion.insert(
+                source: source.value,
+                archive: Uint8List(0),
+                fetchedAt: DateTime.now(),
+                stopModes: Value(metadata),
+              ),
+            );
+        final stops = repository(_Import((_) async => null));
+        final result = await stops.searchStops(
+          const StopSearchRequest(query: 'Central'),
+        );
+        expect(result.single.name, 'Central');
+      },
+    );
+  }
 
   test('concurrent empty-cache searches share an import and then reuse cached data', () async {
     var downloads = 0;

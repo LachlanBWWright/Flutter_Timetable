@@ -149,3 +149,40 @@ test('PTV disruptions retain status and group alerts by mode', () => {
     disruptions: {metro_train: [alert], bus: []},
   });
 });
+
+test('PTV stop results preserve coordinates and mode for stop selection', () => {
+  const tramStop = {
+    stop_id: 1234,
+    stop_name: 'Collins Street',
+    route_type: 1,
+    stop_latitude: -37.82,
+    stop_longitude: 144.96,
+    stop_suburb: 'Melbourne',
+  };
+  const status = {health: 1};
+  const bytes = Buffer.from(JSON.stringify({
+    status,
+    stops: [{...tramStop, unused: true}],
+  }));
+
+  assert.deepEqual(JSON.parse(project(bytes, 'ptvStops', {}).bytes), {
+    status,
+    stops: [tramStop],
+  });
+});
+
+test('NSW journey projection retains the provider’s walking instructions', () => {
+  const journey = {
+    legs: [
+      {
+        transportation: {product: {class: 100, name: 'Walk'}},
+        pathDescriptions: [{name: 'George Street', manoeuvre: 'TURN_LEFT'}],
+      },
+    ],
+  };
+  const body = {journeys: [journey]};
+  const result = project(Buffer.from(JSON.stringify(body)), 'journeys', {});
+
+  assert.equal(result.contentType, 'application/json');
+  assert.deepEqual(JSON.parse(result.bytes), body);
+});

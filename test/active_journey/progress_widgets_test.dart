@@ -7,6 +7,100 @@ import 'package:lbww_flutter/active_journey/session.dart';
 import 'fixtures.dart';
 
 void main() {
+  testWidgets('on-board guidance reports when the destination is skipped', (
+    tester,
+  ) async {
+    final journey = saved(destination: 'Gamma', origin: 'Alpha');
+    final stops = [
+      ...pattern().take(2),
+      RunningStop(
+        id: 'C',
+        name: 'Gamma',
+        sequence: 3,
+        arrival: now.add(const Duration(minutes: 10)),
+        skipped: true,
+      ),
+    ];
+    final match = ActiveJourneyMatch(
+      journey: journey,
+      reverse: false,
+      stops: stops,
+    );
+    final session = ActiveJourneySession(
+      clock: () => now,
+      resolve: (vehicle, _, checkedAt, _) async => RunningService(
+        vehicle: vehicle,
+        stops: stops,
+        matches: [match],
+        checkedAt: checkedAt,
+      ),
+      vehicles: (vehicle) async => [vehicle],
+    );
+    addTearDown(session.dispose);
+    await session.selectVehicle(detected(), [journey]);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ActiveJourneyScreen(journeys: [journey], session: session),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final summary = find.byType(Card);
+    expect(
+      find.descendant(of: summary, matching: find.text('Next reported stop')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: summary, matching: find.text('Beta')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Alpha → Gamma'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: summary, matching: find.text('Gamma')),
+      findsOneWidget,
+    );
+    expect(find.text('Stop skipped'), findsOneWidget);
+    expect(find.text('Get off at'), findsNothing);
+    expect(find.textContaining(RegExp(r'^Arrival ')), findsNothing);
+  });
+
+  testWidgets(
+    'on-board guidance labels a retained arrival after refresh fails',
+    (tester) async {
+      final journey = saved();
+      var failRefresh = false;
+      final session = ActiveJourneySession(
+        clock: () => now,
+        resolve: (vehicle, journeys, checkedAt, _) async {
+          if (failRefresh) throw Exception('Feed unavailable');
+          return running(vehicle, journeys, checkedAt);
+        },
+        vehicles: (vehicle) async => [vehicle],
+      );
+      addTearDown(session.dispose);
+      await session.selectVehicle(detected(), [journey]);
+      session.confirmJourney(session.service!.matches.single);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ActiveJourneyScreen(journeys: [journey], session: session),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining(RegExp(r'^Arrival ')), findsOneWidget);
+
+      failRefresh = true;
+      await session.refresh([journey]);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Last available arrival'), findsOneWidget);
+      expect(find.textContaining(RegExp(r'^Arrival ')), findsNothing);
+      expect(find.text('Next reported stop'), findsNothing);
+    },
+  );
+
   testWidgets(
     'partial stop and timing messages remain legible with large text',
     (tester) async {

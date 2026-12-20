@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import '../errors/transit_failure.dart';
 
@@ -19,6 +20,13 @@ class TransitCancellation {
     late StreamController<T> controller;
     StreamSubscription<T>? subscription;
     var finished = false;
+
+    Future<void> cancelSource() async {
+      final active = subscription;
+      subscription = null;
+      await active?.cancel();
+    }
+
     void close() {
       if (finished) return;
       finished = true;
@@ -27,6 +35,7 @@ class TransitCancellation {
 
     controller = StreamController<T>(
       onListen: () {
+        if (finished) return;
         subscription = source.listen(
           (value) {
             if (!finished) controller.add(value);
@@ -41,15 +50,25 @@ class TransitCancellation {
       onResume: () => subscription?.resume(),
       onCancel: () async {
         finished = true;
-        await subscription?.cancel();
+        await cancelSource();
       },
     );
     unawaited(
-      whenCancelled.then((_) {
+      whenCancelled.then((_) async {
         if (finished) return;
         controller.addError(const TransitOperationCancelled());
-        if (subscription != null) unawaited(subscription!.cancel());
+        final cleanup = cancelSource();
         close();
+        try {
+          await cleanup;
+        } catch (error, stack) {
+          developer.log(
+            'Upstream cleanup failed after transit cancellation',
+            name: 'transit.cancellation',
+            error: error,
+            stackTrace: stack,
+          );
+        }
       }),
     );
     return controller.stream;

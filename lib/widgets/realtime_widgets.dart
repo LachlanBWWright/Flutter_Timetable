@@ -9,7 +9,9 @@ import '../utils/guarded_state.dart';
 
 /// Widget displaying realtime transport information
 class RealtimeInfoWidget extends StatefulWidget {
-  const RealtimeInfoWidget({super.key});
+  const RealtimeInfoWidget({super.key, this.currentServices});
+
+  final TransitRegionServices Function()? currentServices;
 
   @override
   State<RealtimeInfoWidget> createState() => _RealtimeInfoWidgetState();
@@ -39,7 +41,9 @@ class _RealtimeInfoWidgetState extends State<RealtimeInfoWidget>
 
     await runAsyncGuarded(
       () async {
-        final services = AppTransitContext.instance.currentServices;
+        final services =
+            widget.currentServices?.call() ??
+            AppTransitContext.instance.currentServices;
         final realtime = services.realtime;
         if (realtime == null) {
           guardedSetState(() {

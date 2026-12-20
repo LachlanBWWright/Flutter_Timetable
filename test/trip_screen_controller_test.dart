@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lbww_flutter/schema/database.dart';
+import 'package:lbww_flutter/schema/database.dart' show Journey;
 import 'package:lbww_flutter/services/transport_api_service.dart';
 import 'package:lbww_flutter/transit/transit.dart';
 import 'package:lbww_flutter/trip_screen/controller.dart';
@@ -28,6 +28,107 @@ TripCacheSnapshot snapshot({String version = 'v'}) => TripCacheSnapshot(
 );
 
 void main() {
+  test(
+    'open trip results age out departures and expire their snapshot',
+    () async {
+      final fetchedAt = DateTime.utc(2026, 11, 29, 10);
+      var clock = fetchedAt;
+      TripJourney tripAt(int offsetMinutes) => TripJourney(
+        legs: [
+          Leg(
+            origin: Stop(
+              id: 'a',
+              name: 'A',
+              type: 'stop',
+              departureTimePlanned: fetchedAt
+                  .add(Duration(minutes: offsetMinutes))
+                  .toIso8601String(),
+            ),
+            destination: Stop(id: 'b', name: 'B', type: 'stop'),
+          ),
+        ],
+      );
+      final first = tripAt(5);
+      final second = tripAt(25);
+      final controller = TripScreenController(
+        trip: journey(),
+        clock: () => clock,
+        startAgingTimer: false,
+        cacheLoader:
+            ({
+              required originId,
+              required destinationId,
+              required forceRefresh,
+            }) async => TripCacheSnapshot(
+              response: GetTripsResponse(
+                tripJourneys: [first, second],
+                systemMessages: const SystemMessages(),
+                version: 'test',
+                rawJson: const {'feed': 'cached'},
+              ),
+              fetchedAt: fetchedAt,
+              isFresh: true,
+            ),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+      final initial = controller.state;
+      controller.ageNow();
+      expect(controller.state, same(initial));
+      expect(controller.state.trips, hasLength(2));
+
+      clock = fetchedAt.add(const Duration(minutes: 15));
+      controller.ageNow();
+      expect(controller.state.trips, [second]);
+      expect(controller.state.snapshot?.isStale, isTrue);
+      expect(controller.state.snapshot?.fetchedAt, fetchedAt);
+      expect(controller.state.rawTripJson, contains('cached'));
+
+      clock = fetchedAt.add(const Duration(hours: 24));
+      controller.ageNow();
+      expect(controller.state.trips, isEmpty);
+      expect(controller.state.snapshot?.isExpired, isTrue);
+      expect(controller.state.error, 'Refresh to see current departures.');
+    },
+  );
+
+  test(
+    'a failed cache result preserves its error until retry succeeds',
+    () async {
+      final refreshes = <bool>[];
+      final controller = TripScreenController(
+        trip: journey(),
+        startAgingTimer: false,
+        cacheLoader:
+            ({
+              required originId,
+              required destinationId,
+              required forceRefresh,
+            }) async {
+              refreshes.add(forceRefresh);
+              return forceRefresh
+                  ? snapshot(version: 'recovered')
+                  : const TripCacheSnapshot(
+                      error: 'Provider offline',
+                      isOffline: true,
+                    );
+            },
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+      expect(controller.state.error, 'Provider offline');
+      expect(controller.state.snapshot?.isOffline, isTrue);
+      expect(controller.state.isLoading, isFalse);
+
+      await controller.load(forceRefresh: true);
+      expect(refreshes, [false, true]);
+      expect(controller.state.error, isNull);
+      expect(controller.state.rawTripJson, contains('recovered'));
+    },
+  );
+
   test(
     'retrying a saved manual trip replaces its error with the journey',
     () async {

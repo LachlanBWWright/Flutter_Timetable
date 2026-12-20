@@ -3,6 +3,7 @@ import 'package:lbww_flutter/models/manual_trip_models.dart';
 import 'package:lbww_flutter/schema/database.dart';
 import 'package:lbww_flutter/services/debug_service.dart';
 import 'package:lbww_flutter/services/realtime_service.dart';
+import 'package:lbww_flutter/services/regional_saved_trip_service.dart';
 import 'package:lbww_flutter/services/transport_api_service.dart';
 import 'package:lbww_flutter/services/trip_cache_service.dart';
 import 'package:lbww_flutter/transit/domain/transit_types.dart';
@@ -20,10 +21,14 @@ class TripScreen extends StatefulWidget {
     required this.trip,
     this.skipInitialLoad = false,
     this.initialTrips = const [],
+    this.cacheLoader,
+    this.regionalPlanLoader,
   });
   final Journey trip;
   final bool skipInitialLoad;
   final List<TripJourney> initialTrips;
+  final TripCacheLoader? cacheLoader;
+  final RegionalPlanLoader? regionalPlanLoader;
   @override
   State<TripScreen> createState() => _TripScreenState();
 }
@@ -52,8 +57,10 @@ class _TripScreenState extends State<TripScreen> with GuardedState<TripScreen> {
     _controller = TripScreenController(
       trip: widget.trip,
       initialTrips: widget.initialTrips,
+      cacheLoader: widget.cacheLoader,
+      regionalPlanLoader: widget.regionalPlanLoader,
       startAgingTimer: !widget.skipInitialLoad,
-      onUsableData: _usesTfnswServices
+      onUsableData: !widget.skipInitialLoad && _usesTfnswServices
           ? () => RealtimeService.prefetchAggregates().ignore()
           : null,
     );
